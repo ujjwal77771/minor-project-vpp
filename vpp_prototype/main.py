@@ -21,7 +21,7 @@ from pathlib import Path
 import numpy as np
 
 from config import VPPConfig
-from profiles import generate_profiles
+from profiles import generate_profiles, DEFAULT_CSV
 from optimizer import run_optimisation, simulate_uncoordinated
 from analysis import (
     compute_metrics,
@@ -137,7 +137,8 @@ def main():
     # ── Figures ──────────────────────────────────────────────────────
     out_dir = Path(__file__).parent / "output"
     generate_all_figures(results, metrics_dict, fg, profiles, cfg,
-                         sweep_results, out_dir, attribution=attribution)
+                         sweep_results, out_dir, attribution=attribution,
+                         csv_path=DEFAULT_CSV)
 
     _header("Done")
     print(f"  Results and figures → {out_dir.resolve()}")

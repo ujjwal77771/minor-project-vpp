@@ -330,6 +330,110 @@ def plot_thermal_and_attribution(results: dict, profiles: dict, cfg, attribution
     _save(fig, out_dir, "07_thermal_and_bottlenecks")
 
 
+# ═══════════════════════════════════════════════════════════════════════
+#  0 · Raw official data sources overview (new figure)
+# ═══════════════════════════════════════════════════════════════════════
+
+def plot_raw_data_sources(csv_path, out_dir: Path):
+    """
+    Figure 00 — Raw Official Data Sources
+    Shows the actual fetched time series before any optimisation:
+      - Real plant generation: Solar, Wind (Onshore + Offshore), Biomass [MW national]
+      - Scaled microgrid demand [kW]
+      - Ranchi outdoor temperature [°C]
+      - Indian ToD tariff [₹/kWh]
+    Demonstrates data provenance clearly.
+    """
+    import pandas as pd
+    df = pd.read_csv(csv_path)
+    hours = df["hour"].to_numpy()
+
+    fig = plt.figure(figsize=(18, 12))
+    fig.suptitle(
+        "Real Official Data Sources Used in VPP Simulation\n"
+        "Weather: Open-Meteo ERA5 (Ranchi, India)  |  "
+        "Plant Dispatch: Fraunhofer ISE Energy-Charts (actual 2025-05-15)  |  "
+        "Tariff: JBVNL / CERC India",
+        fontsize=12, fontweight="bold", y=1.01
+    )
+    gs = gridspec.GridSpec(2, 2, hspace=0.45, wspace=0.35)
+
+    # ── Panel A: Real plant generation (national MW) ──────────────────
+    ax0 = fig.add_subplot(gs[0, 0])
+    if "solar_plant_mw" in df.columns:
+        ax0.fill_between(hours, 0, df["solar_plant_mw"],
+                         alpha=0.85, color=C["solar"], label="Solar (actual)")
+        b = df["solar_plant_mw"].to_numpy()
+        ax0.fill_between(hours, b, b + df["wind_onshore_plant_mw"],
+                         alpha=0.80, color=C["wind"], label="Wind Onshore")
+        b2 = b + df["wind_onshore_plant_mw"].to_numpy()
+        ax0.fill_between(hours, b2, b2 + df["wind_offshore_plant_mw"],
+                         alpha=0.65, color="#0077B6", label="Wind Offshore")
+        b3 = b2 + df["wind_offshore_plant_mw"].to_numpy()
+        ax0.fill_between(hours, b3, b3 + df["biomass_plant_mw"],
+                         alpha=0.80, color="#2D6A4F", label="Biomass")
+    ax0.set_title("Real Plant Generation — National Grid [MW]\n"
+                  "Source: Fraunhofer ISE Energy-Charts", fontsize=10, fontweight="bold")
+    _setup_ax(ax0, ylabel="Power [MW]")
+    ax0.legend(fontsize=7, loc="upper left")
+
+    # ── Panel B: Scaled microgrid demand vs PV & Wind ─────────────────
+    ax1 = fig.add_subplot(gs[0, 1])
+    if "pv_actual_kw" in df.columns:
+        ax1.fill_between(hours, 0, df["pv_actual_kw"],
+                         alpha=0.80, color=C["solar"], label="PV (scaled, kW)")
+        ax1.fill_between(hours, 0, df["wind_actual_kw"],
+                         alpha=0.60, color=C["wind"], label="Wind (scaled, kW)")
+    ax1.plot(hours, df["demand_kw"], "k-", lw=2, label="Campus Demand (kW)")
+    ax1.plot(hours, df["thermal_demand_kw"], "r--", lw=1.5, label="Thermal Demand (kW)")
+    ax1.set_title("Scaled Microgrid Profiles [kW]\n"
+                  "Real shape → campus scale", fontsize=10, fontweight="bold")
+    _setup_ax(ax1, ylabel="Power [kW]")
+    ax1.legend(fontsize=7, loc="upper left")
+
+    # ── Panel C: Ranchi weather ───────────────────────────────────────
+    ax2 = fig.add_subplot(gs[1, 0])
+    ax2b = ax2.twinx()
+    ax2.bar(hours, df["ghi_wm2"], color=C["solar"], alpha=0.5,
+            width=0.8, label="GHI (W/m²)")
+    ax2b.plot(hours, df["t_outdoor_c"], "r-o", ms=4, lw=1.5,
+              label="Outdoor Temp (°C)")
+    ax2.set_title("Ranchi Weather — Open-Meteo ERA5\n"
+                  "Global Horizontal Irradiance + Temperature", fontsize=10, fontweight="bold")
+    ax2.set_xlabel("Hour of Day", fontsize=9)
+    ax2.set_ylabel("GHI [W/m²]", fontsize=9)
+    ax2b.set_ylabel("Temperature [°C]", fontsize=9, color="red")
+    ax2b.tick_params(colors="red")
+    ax2.tick_params(labelsize=8)
+    ax2.grid(True, alpha=0.25, linewidth=0.5)
+    ax2.legend(loc="upper left", fontsize=7)
+    ax2b.legend(loc="upper right", fontsize=7)
+
+    # ── Panel D: Indian ToD tariff ───────────────────────────────────
+    ax3 = fig.add_subplot(gs[1, 1])
+    tariff = df["tariff_inr_kwh"].to_numpy()
+    colors_tod = []
+    for t, h in zip(tariff, hours):
+        if t <= 5.50:
+            colors_tod.append("#2196F3")  # off-peak blue
+        elif t >= 8.80:
+            colors_tod.append("#F44336")  # peak red
+        else:
+            colors_tod.append("#FF9800")  # normal orange
+    ax3.bar(hours, tariff, color=colors_tod, edgecolor="white", width=0.8, alpha=0.85)
+    ax3.axhline(5.50, color="#2196F3", ls="--", lw=1, label="Off-peak ₹5.50")
+    ax3.axhline(7.00, color="#FF9800", ls="--", lw=1, label="Normal ₹7.00")
+    ax3.axhline(8.80, color="#F44336", ls="--", lw=1, label="Peak ₹8.80")
+    ax3.set_title("JBVNL / CERC Indian ToD Tariff\n"
+                  "Time-of-Day Electricity Price", fontsize=10, fontweight="bold")
+    _setup_ax(ax3, ylabel="Tariff [₹/kWh]")
+    ax3.set_ylim(0, 11)
+    ax3.legend(fontsize=7)
+
+    fig.tight_layout()
+    _save(fig, out_dir, "00_official_data_sources")
+
+
 def generate_all_figures(
     results: dict,
     metrics_dict: dict,
@@ -339,10 +443,18 @@ def generate_all_figures(
     sweep_results: dict,
     out_dir: str | Path = "output",
     attribution: dict | None = None,
+    csv_path=None,
 ):
     out = Path(out_dir)
     out.mkdir(parents=True, exist_ok=True)
     print("\n📊 Generating publication-quality figures …")
+
+    # Figure 00: raw official data provenance (always first)
+    if csv_path is not None:
+        try:
+            plot_raw_data_sources(csv_path, out)
+        except Exception as exc:
+            print(f"  ⚠ Skipped 00_official_data_sources: {exc}")
 
     plot_dispatch(results, profiles, out)
     plot_soc(results, cfg, out)
