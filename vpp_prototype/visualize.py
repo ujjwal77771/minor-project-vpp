@@ -215,7 +215,7 @@ def plot_radar(metrics_dict: dict, out_dir: Path):
     """metrics_dict: {"A": {...}, "B": {...}, "C": {...}}"""
     categories = ["Total Cost", "Peak Grid", "Emissions", "Batt Cycling",
                    "RE Utilisation", "Curtailment"]
-    keys = ["total_cost_$", "peak_grid_kW", "emissions_kgCO2",
+    keys = ["total_cost_INR", "peak_grid_kW", "emissions_kgCO2",
             "battery_cycling_kWh", "renewable_util_%", "curtailment_kWh"]
 
     # Normalise to 0–1 (higher = worse, except RE util where higher = better)
@@ -281,8 +281,7 @@ def plot_sensitivity(sweep_results: dict, out_dir: Path):
         ax.plot(data["values"], data["gaps"], "o-", color=col, lw=2, markersize=6)
         ax.fill_between(data["values"], data["gaps"], alpha=0.15, color=col)
         ax.set_title(param, fontsize=11, fontweight="bold")
-        ax.set_xlabel(param, fontsize=9)
-        _setup_ax(ax, ylabel="Flexibility Gap [%]")
+        _setup_ax(ax, xlabel=param, ylabel="Flexibility Gap [%]")
 
     axes[0].set_ylabel("Flexibility Gap [%]", fontsize=10)
     fig.tight_layout()
@@ -293,6 +292,44 @@ def plot_sensitivity(sweep_results: dict, out_dir: Path):
 #  Master routine
 # ═══════════════════════════════════════════════════════════════════════
 
+def plot_thermal_and_attribution(results: dict, profiles: dict, cfg, attribution: dict, out_dir: Path):
+    """Thermal subsystem dispatch + Asset-level flexibility-gap attribution."""
+    hours = profiles["hours"]
+    r_c = results["C"]
+
+    fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(15, 5),
+                                    gridspec_kw={"width_ratios": [1.5, 1]})
+    fig.suptitle("Electro-Thermal Coupling & Physical Bottleneck Attribution",
+                 fontsize=14, fontweight="bold", y=1.02)
+
+    # Left: Thermal supply vs thermal demand (Constrained VPP)
+    ax1.fill_between(hours, 0, r_c["q_chp"], alpha=0.8, color="#E63946", label="CHP Heat Recovery")
+    b1 = r_c["q_chp"]
+    ax1.fill_between(hours, b1, b1 + r_c["q_boiler"], alpha=0.75, color="#F4A300", label="Gas Boiler")
+    b2 = b1 + r_c["q_boiler"]
+    ax1.fill_between(hours, b2, b2 + r_c["q_tes_dis"], alpha=0.8, color="#7209B7", label="TES Discharge")
+    ax1.plot(hours, profiles["thermal_demand"], "k--", lw=1.8, label="Thermal Demand")
+    ax1.set_title("Scenario C: Thermal Dispatch (kW_th)", fontsize=11, fontweight="bold")
+    _setup_ax(ax1, ylabel="Thermal Power [kW_th]")
+    ax1.legend(fontsize=8, loc="upper left")
+
+    # Right: Bottleneck attribution
+    labels = list(attribution.keys())
+    vals = list(attribution.values())
+    colors = ["#7209B7", "#E63946", "#2EC4B6", "#FF6B6B", "#F4A300"]
+    bars = ax2.barh(labels, vals, color=colors[:len(labels)], edgecolor="white")
+    for bar, val in zip(bars, vals):
+        ax2.text(bar.get_width() + 1.0, bar.get_y() + bar.get_height() / 2,
+                 f"{val:.1f}%", va="center", fontsize=10, fontweight="bold")
+    ax2.set_title("Flexibility Gap Attribution by Asset", fontsize=11, fontweight="bold")
+    ax2.set_xlabel("Share of Flexibility Gap [%]", fontsize=9)
+    ax2.set_xlim(0, max(vals + [10]) * 1.25)
+    ax2.grid(axis="x", alpha=0.25)
+
+    fig.tight_layout()
+    _save(fig, out_dir, "07_thermal_and_bottlenecks")
+
+
 def generate_all_figures(
     results: dict,
     metrics_dict: dict,
@@ -301,6 +338,7 @@ def generate_all_figures(
     cfg,
     sweep_results: dict,
     out_dir: str | Path = "output",
+    attribution: dict | None = None,
 ):
     out = Path(out_dir)
     out.mkdir(parents=True, exist_ok=True)
@@ -313,6 +351,8 @@ def generate_all_figures(
     plot_radar(metrics_dict, out)
     if sweep_results:
         plot_sensitivity(sweep_results, out)
+    if attribution:
+        plot_thermal_and_attribution(results, profiles, cfg, attribution, out)
 
     print(f"\n✅ All figures saved to  {out.resolve()}\n")
 
